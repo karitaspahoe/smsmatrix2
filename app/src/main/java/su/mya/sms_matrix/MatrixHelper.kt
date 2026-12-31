@@ -1319,20 +1319,25 @@ class MatrixHelper(
 		}
 	}
 
+	private fun isTrustedVerificationPeer(activeSession: Session, userId: String): Boolean {
+		return isMatchingUserId(userId) || userId.equals(activeSession.myUserId, ignoreCase = true)
+	}
+
 	private fun handleVerificationRequest(activeSession: Session, pr: PendingVerificationRequest) {
-		if (!isMatchingUserId(pr.otherUserId)) return
+		if (!isTrustedVerificationPeer(activeSession, pr.otherUserId)) return
+		val isSelf = pr.otherUserId.equals(activeSession.myUserId, ignoreCase = true)
 
 		val dmRoomId = pr.roomId
-		if (!dmRoomId.isNullOrEmpty() && getSavedRoomIdForPhone(SYSTEM_PHONE_NUMBER).isNullOrEmpty()) {
+		if (!isSelf && !dmRoomId.isNullOrEmpty() && getSavedRoomIdForPhone(SYSTEM_PHONE_NUMBER).isNullOrEmpty()) {
 			bindSystemRoom(activeSession, dmRoomId)
 		}
 
 		scope.launch {
 			try {
 				if (pr.isIncoming && pr.state == EVerificationState.Requested) {
-					AppLogger.log("Incoming verification request from $realUserId, accepting...", LogLevel.INFO)
+					AppLogger.log("Incoming verification request from ${pr.otherUserId}, accepting...", LogLevel.INFO)
 					VerificationStateBus.updateState(
-						VerificationState.WaitingForPartner("Accepting verification request from $realUserId...")
+						VerificationState.WaitingForPartner("Accepting verification request from ${pr.otherUserId}...")
 					)
 					activeSession.cryptoService().verificationService().readyPendingVerification(
 						methods = listOf(VerificationMethod.SAS),
@@ -1359,7 +1364,7 @@ class MatrixHelper(
 
 	private fun handleVerificationTransaction(activeSession: Session, tx: VerificationTransaction) {
 		if (tx !is SasVerificationTransaction) return
-		if (!isMatchingUserId(tx.otherUserId)) return
+		if (!isTrustedVerificationPeer(activeSession, tx.otherUserId)) return
 		currentSasTx = tx
 
 		when (val state = tx.state()) {
@@ -1401,12 +1406,15 @@ class MatrixHelper(
 				}
 			}
 			is SasTransactionState.Done -> {
-				VerificationStateBus.updateState(VerificationState.Success("Successfully verified with $realUserId!"))
-				VerificationStateBus.setVerified(true)
-				scope.launch {
-					persistVerification(activeSession, tx)
+				val isSelf = tx.otherUserId.equals(activeSession.myUserId, ignoreCase = true)
+				VerificationStateBus.updateState(VerificationState.Success("Successfully verified with ${tx.otherUserId}!"))
+				if (!isSelf) {
+					VerificationStateBus.setVerified(true)
+					scope.launch {
+						persistVerification(activeSession, tx)
+					}
 				}
-				AppLogger.log("Interactive verification completed with $realUserId", LogLevel.SUCCESS)
+				AppLogger.log("Interactive verification completed with ${tx.otherUserId}", LogLevel.SUCCESS)
 				currentSasTx = null
 			}
 			is SasTransactionState.Cancelled -> {
