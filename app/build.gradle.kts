@@ -14,9 +14,9 @@ android {
 	defaultConfig {
 		applicationId = "su.mya.sms_matrix"
 		minSdk = 29
-		targetSdk = 37
-		versionCode = 30
-		versionName = "0.4.1"
+		targetSdk = 36
+		versionCode = 42
+		versionName = "0.4.2"
 		testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 		ndk {
 			abiFilters.clear()

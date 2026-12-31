@@ -298,7 +298,17 @@ class MatrixHelper(
 		contentType: String
 	) {
 		val cacheDir = File(context.cacheDir, "mms_uploads").apply { mkdirs() }
-		val cacheFile = File(cacheDir, "${System.currentTimeMillis()}_$fileName")
+		val cutoff = System.currentTimeMillis() - 60 * 60 * 1000L
+		cacheDir.listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
+
+		val safeName = File(fileName).name
+			.replace(Regex("[^A-Za-z0-9._-]"), "_")
+			.trimStart('.')
+			.ifBlank { "mms_attachment" }
+		val cacheFile = File(cacheDir, "${System.currentTimeMillis()}_$safeName")
+		require(cacheFile.canonicalFile.parentFile == cacheDir.canonicalFile) {
+			"Invalid attachment file path"
+		}
 		FileOutputStream(cacheFile).use { it.write(body) }
 
 		val attachmentType = if (type == MESSAGE_TYPE_VIDEO) {
@@ -309,7 +319,7 @@ class MatrixHelper(
 		val attachment = ContentAttachmentData(
 			size = body.size.toLong(),
 			mimeType = contentType,
-			name = fileName,
+			name = safeName,
 			queryUri = Uri.fromFile(cacheFile),
 			type = attachmentType
 		)
@@ -318,7 +328,7 @@ class MatrixHelper(
 			compressBeforeSending = false,
 			roomIds = setOf(room.roomId)
 		)
-		AppLogger.log("MMS attachment sent to Matrix for $phoneNumber ($fileName)", LogLevel.SUCCESS)
+		AppLogger.log("MMS attachment sent to Matrix for $phoneNumber ($safeName)", LogLevel.SUCCESS)
 	}
 
 	private fun ensureSmsResultReceiver() {
@@ -328,6 +338,7 @@ class MatrixHelper(
 				if (resultCode == Activity.RESULT_OK) return
 				val id = intent.getStringExtra(EXTRA_SMS_ID) ?: return
 				if (!reportedSmsFailures.add(id)) return
+				if (reportedSmsFailures.size > 200) reportedSmsFailures.clear()
 				val roomId = intent.getStringExtra(EXTRA_SMS_ROOM) ?: return
 				val preview = intent.getStringExtra(EXTRA_SMS_PREVIEW) ?: ""
 				AppLogger.log("Android reported a text as not sent (code $resultCode)", LogLevel.ERROR)
@@ -707,8 +718,16 @@ class MatrixHelper(
 				AppLogger.setConnectionStatus(ConnectionStatus.CONNECTING, "Connecting to $homeserverUrl...")
 				AppLogger.log("Initiating Matrix login for $botUsername", LogLevel.INFO)
 
+				val trimmedUrl = homeserverUrl.trim()
+				if (!trimmedUrl.startsWith("https://", ignoreCase = true)) {
+					val msg = "Homeserver URL must use HTTPS"
+					AppLogger.setConnectionStatus(ConnectionStatus.ERROR, msg)
+					AppLogger.log(msg, LogLevel.ERROR)
+					return@launch
+				}
+
 				val homeServerConfig = HomeServerConnectionConfig.Builder()
-					.withHomeServerUri(homeserverUrl.toUri())
+					.withHomeServerUri(trimmedUrl.toUri())
 					.build()
 
 				val matrixConfiguration = MatrixConfiguration(
@@ -726,6 +745,12 @@ class MatrixHelper(
 				val newSession = if (existingSession != null && isMatchingBotUser(existingSession.myUserId, botUsername)) {
 					existingSession
 				} else {
+					if (botPassword.isBlank()) {
+						val msg = "Session expired; please re-enter Bot Password in Settings."
+						AppLogger.setConnectionStatus(ConnectionStatus.ERROR, msg)
+						AppLogger.log(msg, LogLevel.ERROR)
+						return@launch
+					}
 					authService.directAuthentication(
 						homeServerConnectionConfig = homeServerConfig,
 						matrixId = botUsername,
@@ -737,6 +762,10 @@ class MatrixHelper(
 
 				newSession.sessionParams.deviceId.let { devId ->
 					roomPrefs.edit { putString(PREF_BOT_DEVICE_ID, devId) }
+				}
+				// Wipe plaintext botPassword from SharedPreferences once SDK session is established.
+				context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit {
+					remove("botPassword")
 				}
 
 				session = newSession
@@ -1493,9 +1522,12 @@ class MatrixHelper(
 	private fun isMatchingUserId(userId: String): Boolean {
 		val cleanReal = realUserId.trim().removePrefix("@")
 		val cleanOther = userId.trim().removePrefix("@")
+		if (cleanReal.contains(":") && cleanOther.contains(":")) {
+			return cleanReal.equals(cleanOther, ignoreCase = true)
+		}
 		return cleanReal.equals(cleanOther, ignoreCase = true) ||
-				cleanOther.startsWith("$cleanReal:") ||
-				cleanReal.startsWith("$cleanOther:")
+				cleanOther.startsWith("$cleanReal:", ignoreCase = true) ||
+				cleanReal.startsWith("$cleanOther:", ignoreCase = true)
 	}
 
 	private fun isMatchingBotUser(sessionUserId: String, inputUsername: String): Boolean {

@@ -39,7 +39,6 @@ class MatrixService : Service() {
 	override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
 		startForegroundWithNotification()
 		if (mx == null) {
-			AppLogger.log("Build marker: photo-file-3", LogLevel.INFO)
 			cleanOldHandoffFiles()
 		}
 
@@ -49,12 +48,12 @@ class MatrixService : Service() {
 		val username = sp.getString("username", "").orEmpty()
 		val device = sp.getString("device", "").orEmpty()
 		val hsUrl = sp.getString("hsUrl", "").orEmpty()
-		val syncDelay = sp.getString("syncDelay", "12").orEmpty()
-		val syncTimeout = sp.getString("syncTimeout", "30").orEmpty()
 		val encryptRooms = sp.getBoolean("encryptRooms", true)
 		val shouldRestart = intent?.getBooleanExtra("restart", false) == true
+		val hasSavedSession = !getSharedPreferences("matrix_room_mappings", MODE_PRIVATE)
+			.getString("bot_device_id", null).isNullOrEmpty()
 
-		if (botUsername.isEmpty() || botPassword.isEmpty() || username.isEmpty() || hsUrl.isEmpty()) {
+		if (botUsername.isEmpty() || (botPassword.isEmpty() && !hasSavedSession) || username.isEmpty() || hsUrl.isEmpty()) {
 			AppLogger.setConnectionStatus(ConnectionStatus.DISCONNECTED, "Settings not configured")
 			AppLogger.log("Matrix credentials not configured. Please configure in Settings.", LogLevel.WARNING)
 		} else if (mx == null || shouldRestart) {

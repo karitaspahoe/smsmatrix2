@@ -42,6 +42,8 @@ class MMSMonitor(
 		private const val MMS_TYPE_RETRIEVE_CONF = 132
 		private const val GIVE_UP_AFTER_SEC = 600L
 		private const val SETTLE_MS = 3_000L
+		private const val MAX_PART_BYTES = 20 * 1024 * 1024
+		private const val MAX_LOGGED_IDS = 500
 	}
 
 	/**
@@ -117,6 +119,7 @@ class MMSMonitor(
 						val type = cursor.getInt(1)
 						val waitedSec = (nowMs - firstSeenMs.getOrPut(id) { nowMs }) / 1000
 						if (loggedIds.add(id)) {
+							if (loggedIds.size > MAX_LOGGED_IDS) loggedIds.clear()
 							AppLogger.log("New MMS #$id noticed (type=$type)", LogLevel.INFO)
 						}
 						val seenForMs = nowMs - (firstSeenMs[id] ?: nowMs)
@@ -266,9 +269,16 @@ class MMSMonitor(
 		return try {
 			contentResolver.openInputStream(partUri)?.use { input ->
 				val buffer = ByteArrayOutputStream()
-				val temp = ByteArray(1024)
+				val temp = ByteArray(4096)
+				var total = 0
 				var read: Int
 				while (input.read(temp).also { read = it } != -1) {
+					total += read
+					if (total > MAX_PART_BYTES) {
+						Log.w(TAG, "MMS partId=$partId exceeds ${MAX_PART_BYTES / (1024 * 1024)} MB limit; skipping")
+						AppLogger.log("Skipped oversized MMS attachment (>20 MB)", LogLevel.WARNING)
+						return ByteArray(0)
+					}
 					buffer.write(temp, 0, read)
 				}
 				buffer.toByteArray()
