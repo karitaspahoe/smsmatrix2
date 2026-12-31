@@ -15,8 +15,8 @@ android {
 		applicationId = "su.mya.sms_matrix"
 		minSdk = 29
 		targetSdk = 36
-		versionCode = 43
-		versionName = "0.4.3"
+		versionCode = 44
+		versionName = "0.4.4"
 		testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 		ndk {
 			abiFilters.clear()
@@ -43,7 +43,7 @@ android {
 
 	buildTypes {
 		release {
-			isMinifyEnabled = false
+			isMinifyEnabled = true
 			isShrinkResources = false
 			if (!disableReleaseSigning) {
 				signingConfig = signingConfigs.getByName("release")

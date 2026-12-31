@@ -46,6 +46,16 @@
 	<init>(android.content.Context, androidx.work.WorkerParameters);
 }
 
+# Keep Matrix Android SDK, Moshi, Realm, and Kotlin Metadata intact so R8 never
+# strips generated JsonAdapters or native FFI/Realm bindings (upstream issue #8).
+-keep class org.matrix.android.sdk.** { *; }
+-keep class com.squareup.moshi.** { *; }
+-keep class io.realm.** { *; }
+-keep class kotlin.Metadata { *; }
+-dontwarn org.matrix.android.sdk.**
+-dontwarn io.realm.**
+-dontwarn com.squareup.moshi.**
+
 # Renamed by R8 in the last release build:
 -keep class org.matrix.android.sdk.api.auth.data.HomeServerConnectionConfig { *; }
 -keep class org.matrix.android.sdk.api.network.ssl.Fingerprint { *; }
